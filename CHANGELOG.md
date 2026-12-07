@@ -5,6 +5,26 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
 ---
 
+## [3.2.0] — 2026-12-08
+
+Evidencia anclada a los resúmenes, sin pasos nuevos para la persona usuaria.
+
+### Añadido
+- **Fichas de evidencia** (agente `extractor`, ~1 llamada por cada 10 papers): diseño, muestra, hallazgo, tipo (resultado propio o contexto) y una frase literal del resumen. El código comprueba que la frase figura en el resumen; si no, el redactor recibe el resumen en lugar de una frase que no se pudo comprobar. Descarga en CSV.
+- **Desacuerdos entre papers** (agente `contra`, 1 llamada): se conservan solo las líneas con dos índices válidos; el redactor los recibe para presentarlos como debate. Aparecen en la sección Huecos.
+- **`[EVIDENCIA NECESARIA: …]`**: el redactor deja la marca en vez de afirmar sin respaldo (en el idioma de la revisión); la Auditoría las lista y cuenta.
+- **Cifras comprobadas por código**: cada porcentaje, decimal o cantidad de una frase con [n] debe aparecer en el resumen de alguno de los papers citados; las que no, se listan en la Auditoría.
+- **Declaración de uso de IA** generada a partir de lo que se ejecutó (modelo, tareas de la IA y del código, secciones editadas a mano, consumo), en la Auditoría y como Anexo C de las descargas.
+- Campo opcional **«Alcance: qué entra y qué no»**, que reciben el explorador, el redactor y el metodólogo.
+
+### Cambiado
+- El redactor, el revisor base, el localizador y la pasada de cobertura trabajan con las fichas en lugar de los resúmenes en bruto, con reglas de no exceder la ficha, separar contexto de hallazgo y no usar lenguaje causal con estudios observacionales.
+- El agente `verifier` pasa a ser un **revisor ciego**: recibe solo la sección y las fichas de lo que cita (antes, solo títulos), y revisa respaldo, cifras, causalidad y contraejemplos.
+- La **metodología** ya no inventa criterios de inclusión, cribado ni evaluación de calidad: el metodólogo recibe la lista de pasos realmente ejecutados y no puede añadir pasos. El texto PRISMA determinista añade cómo se hicieron las fichas.
+- Una marca de evidencia que contenga un año ya no se confunde con una cita autor-año inventada.
+
+---
+
 ## [3.1.1] — 2026-11-21
 
 ### Cambiado
