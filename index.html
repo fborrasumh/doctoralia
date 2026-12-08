@@ -753,10 +753,14 @@ function esperaDe(r, tx, k) {   // lo que pide el proveedor (cabecera o mensaje)
   x = m.match(/"retryDelay"\s*:\s*"([\d.]+)s"/); if (x) s = Math.max(s, +x[1]);
   return Math.min(60000, Math.max(2 ** (k + 1) * 1000, s * 1000 + 500));
 }
-function httpErr(st, tx, pv, mod) {
-  if (st === 401 || st === 403 || (pv === 'gemini' && st === 400 && /API key|API_KEY/i.test(tx))) return new Error(t('{0} no reconoce tu clave. Revísala en el botón «IA».', PROV[pv].n));
-  if (st === 404 || /model_not_found|not found|does not exist/i.test(tx)) return new Error(t('Tu clave no tiene acceso al modelo «{0}». Elige otro en el botón «IA».', mod));
+function httpErr(st, tx, pv, mod) { const er = httpErr0(st, tx, pv, mod); er.http = st; if (st === 429) er.tipo = tipo429(tx); if (/insufficient_quota|credit balance is too low/i.test(tx)) er.tipo = 'saldo'; return er; }
+/* errores que no se arreglan reintentando ni siguiendo con otro agente: clave, permisos, modelo, saldo o límite diario */
+const errFatal = e => !!e && (e.http === 401 || e.http === 403 || e.http === 404 || e.tipo === 'saldo' || e.tipo === 'dia');
+function httpErr0(st, tx, pv, mod) {
   const e = errInfo(tx), det = (e.msg || e.raw).replace(/\s+/g, ' ').slice(0, 220);
+  if (st === 401 || (pv === 'gemini' && st === 400 && /API key|API_KEY/i.test(tx))) return new Error(t('{0} no reconoce tu clave. Revísala en el botón «IA».', PROV[pv].n) + ' ' + t('Mensaje del proveedor: {0}', det));
+  if (st === 403) return new Error(t('{0} reconoce tu clave pero no le permite esta operación (permisos de la clave o del proyecto, organización sin verificar o país no admitido). Mensaje del proveedor: {1}', PROV[pv].n, det));
+  if (st === 404 || /model_not_found|does not exist/i.test(tx)) return new Error(t('Tu clave no tiene acceso al modelo «{0}». Elige otro en el botón «IA».', mod) + ' ' + t('Mensaje del proveedor: {0}', det));
   if ((st === 429 || st === 400) && /insufficient_quota|credit balance is too low/i.test(e.code + ' ' + e.msg)) return new Error(t('Tu cuenta de {0} no tiene saldo. Mensaje del proveedor: {1}', PROV[pv].n, det));
   if (st === 429) { const k = tipo429(tx);
     if (k === 'saldo') return new Error(t('Tu cuenta de {0} no tiene saldo. Mensaje del proveedor: {1}', PROV[pv].n, det));
@@ -2030,6 +2034,17 @@ const I18N = {
   }
 };
 
+/* 3.2.2 · errores del proveedor visibles */
+Object.assign(I18N.en, {
+  "Mensaje del proveedor: {0}": "Provider message: {0}",
+  "{0} reconoce tu clave pero no le permite esta operación (permisos de la clave o del proyecto, organización sin verificar o país no admitido). Mensaje del proveedor: {1}": "{0} recognises your key but does not allow this operation (key or project permissions, unverified organisation or unsupported country). Provider message: {1}",
+  "⚠ El explorador falló ({0}): se usa la consulta directa.": "⚠ The explorer failed ({0}): the direct query is used."
+});
+Object.assign(I18N.pt, {
+  "Mensaje del proveedor: {0}": "Mensagem do fornecedor: {0}",
+  "{0} reconoce tu clave pero no le permite esta operación (permisos de la clave o del proyecto, organización sin verificar o país no admitido). Mensaje del proveedor: {1}": "{0} reconhece a sua chave mas não permite esta operação (permissões da chave ou do projeto, organização não verificada ou país não suportado). Mensagem do fornecedor: {1}",
+  "⚠ El explorador falló ({0}): se usa la consulta directa.": "⚠ O explorador falhou ({0}): usa-se a consulta direta."
+});
 /* 3.2.1 · errores del proveedor */
 Object.assign(I18N.en, {
   "Tu cuenta de {0} no tiene saldo. Mensaje del proveedor: {1}": "Your {0} account has no balance. Provider message: {1}",
@@ -2112,7 +2127,7 @@ Object.assign(I18N.pt, {
 /* ══ Datos de Doctoralia: agentes, prompts, presets, cabeceras por idioma de salida y ejemplo sin clave ══
    Los prompts se escriben una vez, en español (no se traducen). El idioma de la REVISIÓN (cfg.lang: Spanish, English…)
    es independiente del idioma de la interfaz y se pasa a cada agente como parámetro. */
-const APP_VERSION = '3.2.1';
+const APP_VERSION = '3.2.2';
 const KEY_PREFIX = 'doctoralia_';
 const IDIOMAS_SALIDA = [['Spanish', 'Español'], ['English', 'English'], ['Portuguese', 'Português'], ['French', 'Français'], ['German', 'Deutsch']];
 const SALIDA_DE_UI = {es: 'Spanish', en: 'English', pt: 'Portuguese'};
@@ -3096,7 +3111,7 @@ async function generaRevision(ent) {
     /* ── FASE 1 · INVESTIGACIÓN ── */
     UIG.fase(1, 'active'); UIG.paso(0); log(t('📚 ── FASE 1: INVESTIGACIÓN ──'), 'info'); log(t('📅 Rango temporal: {0}–{1}', yr.from, yr.to), 'info'); log(t('🤖 Explorador: planificando la búsqueda…'), 'info');
     try { const j = await ag('scout', [usr(rell(promptDe('scout'), {topic, maxQ}) + (scope ? `\nAlcance declarado (qué entra y qué no): ${scope}` : ''))], {json: true, temp: 0.5}); if (j && typeof j === 'object') plan = {...plan, ...j}; log(t('✅ Explorador: {0}', (plan.key_areas || []).join(' · ')), 'ok'); }
-    catch (e) { if (e.message === '__STOP__') throw e; log(t('⚠ El explorador no devolvió JSON válido: se usa la consulta directa.'), 'warn'); }
+    catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; log(t('⚠ El explorador falló ({0}): se usa la consulta directa.', e.message), 'warn'); }
     queries = (Array.isArray(plan.search_terms) && plan.search_terms.length ? plan.search_terms : [topic]).slice(0, maxQ).map(q => String(q)).map(q => kw ? `${q} ${kw}` : q); flow.queries = queries;
     const jobs = []; queries.forEach((q, qi) => srcCfg.forEach(s => jobs.push({q, qi, s})));
     log(t('🔍 {0} búsquedas ({1} consultas × {2} fuentes) · concurrencia {3}', jobs.length, queries.length, srcCfg.length, c.conc), 'info'); srcReset();
@@ -3128,7 +3143,7 @@ async function generaRevision(ent) {
         try {
           const j = await ag('extractor', [sys(`Eres un extractor de datos para revisiones de la literatura. Devuelve solo JSON.`), usr(rell(promptDe('extractor'), {lang, papers: lote.map(i => `[${i + 1}] ${corpus[i].title} (${corpus[i].year || '?'})\nResumen: ${corpus[i].abstract.slice(0, 1800)}`).join('\n\n')}))], {json: true, temp: 0.1});
           (Array.isArray(j?.fichas) ? j.fichas : Array.isArray(j) ? j : []).forEach(o => { const n = parseInt(o && o.n); if (lote.includes(n - 1)) fichas[n - 1] = fichaDe(o, corpus[n - 1]); });
-        } catch (e) { if (e.message === '__STOP__') throw e; log(t('⚠ Extractor: un lote de fichas falló ({0}); esos papers se citan con su resumen.', e.message), 'warn'); }
+        } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; log(t('⚠ Extractor: un lote de fichas falló ({0}); esos papers se citan con su resumen.', e.message), 'warn'); }
       }
       const nF = fichas.filter(x => x && x.hallazgo).length, nOk = fichas.filter(x => x && x.ok).length;
       log(t('✅ Fichas: {0} extraídas · {1} con la frase literal comprobada en el resumen', nF, nOk), nOk ? 'ok' : 'warn');
@@ -3137,7 +3152,7 @@ async function generaRevision(ent) {
           const lista = fichas.map((f, i) => f && f.hallazgo ? `[${i + 1}] (${f.diseno || '?'}; ${f.muestra || '?'}; ${f.tipo}) ${f.hallazgo}` : '').filter(Boolean).join('\n');
           contraTxt = filtraContra(await ag('contra', [sys(`Eres un metodólogo que compara estudios. Escribe en ${lang}.`), usr(rell(promptDe('contra'), {topic, fichas: lista}))], {temp: 0.2}), N);
           log(contraTxt ? t('⚖️ Desacuerdos entre papers: {0}', contraTxt.split('\n').length) : t('⚖️ No se detectaron desacuerdos entre papers.'), 'ok');
-        } catch (e) { if (e.message === '__STOP__') throw e; }
+        } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; }
       }
     }
     const papersF = listaEvidencia(corpus, fichas), reglasEv = reglasEvidencia(lang, contraTxt);
@@ -3164,7 +3179,7 @@ async function generaRevision(ent) {
     UIG.fase(2, 'active'); UIG.paso(2); log(t('🏗️ ── FASE 2: ESTRUCTURA ──'), 'info');
     let structure = estructuraDef(lang, wcT);
     try { const sj = await ag('architect', [usr(rell(promptDe('architect'), {topic, wc: wcT, lang, instructions: instr ? '\nInstrucciones: ' + instr + '\n' : ''}))], {json: true, temp: 0.5}); if (sj && typeof sj === 'object' && Object.keys(sj).length > 3) { structure = {}; Object.entries(sj).forEach(([k, v]) => { structure[k] = parseInt(v) || 400; }); } log(t('✅ Arquitecto: {0}', Object.keys(structure).join(' → ')), 'ok'); }
-    catch (e) { if (e.message === '__STOP__') throw e; log(t('⚠ Se usa la estructura por defecto.'), 'warn'); }
+    catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; log(t('⚠ Se usa la estructura por defecto.') + ' (' + e.message + ')', 'warn'); }
     UIG.fase(2, 'done');
 
     /* ── FASE 3 · REDACCIÓN (citas ancladas, validadas por código) ── */
@@ -3178,7 +3193,7 @@ async function generaRevision(ent) {
       if (a.invalid.length || a.authorYear.length) { log(t('⚠ «{0}»: {1} citas fuera de rango, {2} citas no ancladas. Reparando…', sec, a.invalid.length, a.authorYear.length), 'warn'); text = quitaAutorAnio(stripInvalidCites(text, N)); a = auditSection(text, N); }
       if (a.valid.length === 0 && a.words > 80) {
         log(t('⚠ «{0}» sin ninguna cita: se reescribe exigiendo citas…', sec), 'warn');
-        try { const rw = await ag('crafter', [sys(`Escribe en ${lang}. Cada afirmación sustantiva debe ir seguida de una cita [n] con 1 ≤ n ≤ ${N}.`), usr(`Reescribe este texto añadiendo las citas [n] que faltan, sin cambiar su contenido. Si una afirmación no la respalda ninguna ficha, sustitúyela por [${marcaEv(lang)}: qué falta]. Corpus numerado:\n\n${papersF}\n\nTEXTO:\n${text}`)], {temp: 0.3}), ar = auditSection(rw, N); rep0.emitidos += ar.ids.length; rep0.fuera += ar.invalid.length; rep0.noAnc += ar.authorYear.length; text = quitaAutorAnio(stripInvalidCites(rw, N)); a = auditSection(text, N); } catch (e) { if (e.message === '__STOP__') throw e; }
+        try { const rw = await ag('crafter', [sys(`Escribe en ${lang}. Cada afirmación sustantiva debe ir seguida de una cita [n] con 1 ≤ n ≤ ${N}.`), usr(`Reescribe este texto añadiendo las citas [n] que faltan, sin cambiar su contenido. Si una afirmación no la respalda ninguna ficha, sustitúyela por [${marcaEv(lang)}: qué falta]. Corpus numerado:\n\n${papersF}\n\nTEXTO:\n${text}`)], {temp: 0.3}), ar = auditSection(rw, N); rep0.emitidos += ar.ids.length; rep0.fuera += ar.invalid.length; rep0.noAnc += ar.authorYear.length; text = quitaAutorAnio(stripInvalidCites(rw, N)); a = auditSection(text, N); } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; }
       }
       if (o.thread && prev && i > 0) {
         const note = await ag('thread', [usr(`Revisa la transición entre dos secciones consecutivas.\nANTERIOR (final):\n${prev.slice(-500)}\nACTUAL (inicio):\n${text.slice(0, 500)}\nSi hay repetición o salto lógico, indícalo en 1-2 frases. Si la transición es correcta, responde exactamente: OK.`)], {temp: 0.3});
@@ -3186,7 +3201,7 @@ async function generaRevision(ent) {
       }
       if (o.narrator) {
         try { const refined = await ag('narrator', [sys(`Eres un editor de estilo. Escribe en ${lang}. No alteres, elimines ni reordenes los marcadores de cita [n].`), usr(rell(promptDe('narrator'), {text}))], {temp}), a2 = auditSection(refined, N);
-          if (a2.valid.length >= a.valid.length * 0.9) { text = refined; a = a2; } else log(t('⚠ El pulido de estilo se descarta en «{0}»: habría eliminado {1} citas.', sec, a.valid.length - a2.valid.length), 'warn'); } catch (e) { if (e.message === '__STOP__') throw e; }
+          if (a2.valid.length >= a.valid.length * 0.9) { text = refined; a = a2; } else log(t('⚠ El pulido de estilo se descarta en «{0}»: habría eliminado {1} citas.', sec, a.valid.length - a2.valid.length), 'warn'); } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; }
       }
       sectionTexts[sec] = text; prev = text; a.valid.forEach(n => citados.add(n)); log(t('✅ «{0}»: {1} palabras · {2} citas · {3}/1.000', sec, a.words, a.valid.length, dec(a.density)), a.valid.length ? 'ok' : 'warn');
     }
@@ -3206,7 +3221,7 @@ async function generaRevision(ent) {
             const perdidas = [...d0].filter(n => !a1.valid.includes(n)), corto = a1.words < a0.words * 0.9;
             if (nuevos.length && !perdidas.length && !corto) { sectionTexts[sec] = limpio; a1.valid.forEach(n => citados.add(n)); log(t('➕ «{0}»: +{1} papers integrados', sec, nuevos.length), 'ok'); }
             else log(t('↩️ «{0}»: cambio descartado ({1})', sec, [!nuevos.length && t('no añade papers nuevos'), perdidas.length && t('pierde citas {0}', perdidas.map(n => `[${n}]`).join(' ')), corto && t('recorta el texto de {0} a {1} palabras', a0.words, a1.words)].filter(Boolean).join('; ')), 'warn');
-          } catch (e) { if (e.message === '__STOP__') throw e; log(t('↩️ «{0}»: cambio descartado ({1})', sec, e.message), 'warn'); }
+          } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; log(t('↩️ «{0}»: cambio descartado ({1})', sec, e.message), 'warn'); }
         }
       }
       log(t('📚 Cobertura final: {0} de {1} papers citados', citados.size, N), citados.size >= meta ? 'ok' : 'warn');
@@ -3232,7 +3247,7 @@ async function generaRevision(ent) {
       for (const sec of Object.keys(sectionTexts)) {
         if (PARAR) throw PARADO();
         try { const b = auditSection(sectionTexts[sec], N), pol = await ag('polish', [sys(`Eres un editor final. Escribe en ${lang}. Los marcadores [n] son inviolables: no los elimines, no los muevas de frase, no los renumeres.`), usr(rell(promptDe('polish'), {text: sectionTexts[sec]}))], {temp: Math.min(temp, 0.4)}), a2 = auditSection(pol, N);
-          if (a2.valid.length >= b.valid.length * 0.95) sectionTexts[sec] = stripInvalidCites(pol, N); else log(t('⚠ El pulido final se descarta en «{0}»: perdía {1} citas.', sec, b.valid.length - a2.valid.length), 'warn'); } catch (e) { if (e.message === '__STOP__') throw e; }
+          if (a2.valid.length >= b.valid.length * 0.95) sectionTexts[sec] = stripInvalidCites(pol, N); else log(t('⚠ El pulido final se descarta en «{0}»: perdía {1} citas.', sec, b.valid.length - a2.valid.length), 'warn'); } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; }
       }
       if (o.enhancer) {
         log(t('🤖 Editor de publicación: resumen, palabras clave y destacados…'), 'info');
@@ -3248,7 +3263,7 @@ async function generaRevision(ent) {
     const run = cierraRun({topic: ent.topic, outLang: lang, cite, raw: sectionTexts, rep0, corpus, allPapers, excluded: filteredOut, extras, gaps: gapsText, auditF, flow, model: getMod(), prov: getProv(), fichas, contra: contraTxt, scope, retract: !!o.retract});
     if (o.prisma) {
       log(t('🤖 Metodólogo: sección PRISMA con recuentos reales…'), 'info');
-      try { run.extras.prismaAgent = await ag('methodology', [sys(`Eres un metodólogo. Escribe en ${lang}.`), usr(rell(promptDe('methodology'), {sources: run.flow.sources, queries: queries.join('; '), period: run.flow.period, count: allPapers.length, flow: JSON.stringify(run.flow), procedure: procedimientoReal(run.flow, fichas, scope)}))], {temp: 0.3}); } catch (e) { if (e.message === '__STOP__') throw e; }
+      try { run.extras.prismaAgent = await ag('methodology', [sys(`Eres un metodólogo. Escribe en ${lang}.`), usr(rell(promptDe('methodology'), {sources: run.flow.sources, queries: queries.join('; '), period: run.flow.period, count: allPapers.length, flow: JSON.stringify(run.flow), procedure: procedimientoReal(run.flow, fichas, scope)}))], {temp: 0.3}); } catch (e) { if (e.message === '__STOP__' || errFatal(e)) throw e; }
     }
     if (o.synth) run.extras.synth = await ag('results_synthesizer', [sys(`Eres un sintetizador de hallazgos. Escribe en ${lang}.`), usr(rell(promptDe('results_synthesizer'), {text: Object.values(run.secs).join('\n\n').slice(0, 6000)}))], {temp});
     UIG.agente(null);

@@ -5,6 +5,15 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
 ---
 
+## [3.2.2] — 2026-12-08
+
+### Corregido
+- **Los errores de la clave quedaban ocultos.** Si el primer agente (el explorador, que genera las consultas) fallaba por la clave, los permisos o el saldo, la app lo anotaba como «no devolvió JSON válido» y seguía hasta fallar más tarde con un mensaje poco claro. Ahora un error de clave (401), permisos (403), modelo (404), saldo o límite diario detiene la revisión en el acto, y el resto de agentes ya no lo ocultan.
+- El 403 ya no se presenta como «no reconoce tu clave»: OpenAI lo devuelve con claves válidas cuando faltan permisos de la clave o del proyecto, la organización no está verificada para ese modelo o el país no está admitido.
+- Todos los mensajes de error incluyen el texto original del proveedor.
+
+---
+
 ## [3.2.1] — 2026-12-08
 
 ### Corregido
