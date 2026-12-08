@@ -5,6 +5,14 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
 ---
 
+## [3.2.1] — 2026-12-08
+
+### Corregido
+- **«Tu cuenta no tiene saldo» aparecía con saldo.** Cualquier 429 cuyo texto contuviera «billing», «quota» o «credit» se daba por falta de saldo y no se reintentaba; los avisos de límite por minuto de OpenAI (que enlazan a la página de facturación) y de Gemini (RESOURCE_EXHAUSTED por minuto) caían ahí. Ahora el error se clasifica por su código: `insufficient_quota` o «credit balance is too low» = sin saldo; «Request too large» = una petición que supera el límite por minuto (se sugiere bajar los papers al contexto); límite diario; y el resto de 429 se reintenta hasta 6 veces respetando la espera que pide el proveedor (máx. 60 s), con aviso en el registro.
+- Todos estos mensajes incluyen ahora el texto original del proveedor.
+
+---
+
 ## [3.2.0] — 2026-12-08
 
 Evidencia anclada a los resúmenes, sin pasos nuevos para la persona usuaria.
