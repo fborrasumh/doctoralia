@@ -5,6 +5,19 @@ y [Versionado Semántico](https://semver.org/lang/es/).
 
 ---
 
+## [3.2.3] — 2026-12-11
+
+### Corregido
+- **PubMed devolvía 0 resultados y OpenAlex, HTTP 400.** El explorador podía generar consultas en el idioma del tema (PubMed no encuentra nada con consultas en español), con frases entre comillas o con comodines (`*`), que OpenAlex rechaza con un 400. Ahora:
+  - el explorador pide consultas en inglés, de 3 a 6 palabras clave, sin comodines, etiquetas de campo ni comillas (las preguntas de investigación siguen en el idioma de la revisión);
+  - OpenAlex recibe la consulta sin `*`, `?` ni `~`;
+  - si una consulta da 0 en PubMed, se repite una vez sin comillas, operadores ni palabras truncadas, para que PubMed mapee los términos.
+
+### Añadido
+- El registro muestra las consultas generadas por el explorador.
+
+---
+
 ## [3.2.2] — 2026-12-08
 
 ### Corregido
